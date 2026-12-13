@@ -2,58 +2,88 @@ import User from "../models/user.model.js";
 import bcrypt from "bcryptjs";
 import { generateToken } from "../lib/utils.js";
 import cloudinary from "../lib/cloudinary.js";
+import { isDBConnected } from "../lib/db.js";
+import { memoryStore } from "../lib/memoryStore.js";
 
 export const signup = async (req, res) => {
-    const { fullName, email, password } = req.body;
-    try{
-
-        if (!fullName || !email || !password) {
-          return res.status(400).json({ message: "All fields are required" });
-        }
-
-        if (password.length < 6) {
-            return res.status(400).json({ message: "Password must be at least 6 characters"});
-        }
-
-        const user = await User.findOne({email})
-
-        if (user) return res.status(400).json({ message: "email alrerady exists" });
-
-        const salt = await bcrypt.genSalt(10)
-        const hashedPassword = await bcrypt.hash(password,salt)
-
-        const newUser = new User({
-            fullName,
-            email,
-            password:hashedPassword
-        })
-
-        if(newUser){
-          // generate jwt token here
-          generateToken(newUser._id,res)
-          await newUser.save();
-
-          res.status(201).json({
-            _id:newUser._id,
-            fullName: newUser.fullName,
-            email: newUser.email,
-            profilePic: newUser.profilePic,
-
-          })
-
-        } else {
-            res.status(400).json({ message: "Invalid user data"});
-        }
-    }   catch (error) {
-        console.log("Error in signup controller", error.message);
-        res.status(500).json({ message: "Internal Server Error"});
+  const { fullName, email, password } = req.body;
+  try {
+    if (!fullName || !email || !password) {
+      return res.status(400).json({ message: "All fields are required" });
     }
+
+    if (password.length < 6) {
+      return res
+        .status(400)
+        .json({ message: "Password must be at least 6 characters" });
+    }
+
+    if (!isDBConnected()) {
+      const existingUser = memoryStore.findUserByEmail(email);
+      if (existingUser) {
+        return res.status(400).json({ message: "Email already exists" });
+      }
+
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(password, salt);
+
+      const newUser = memoryStore.createUser({
+        fullName,
+        email,
+        password: hashedPassword,
+      });
+
+      generateToken(newUser._id, res);
+
+      return res.status(201).json({
+        _id: newUser._id,
+        fullName: newUser.fullName,
+        email: newUser.email,
+        profilePic: newUser.profilePic,
+        createdAt: newUser.createdAt,
+      });
+    }
+
+    const user = await User.findOne({ email });
+
+    if (user) {
+      return res.status(400).json({ message: "Email already exists" });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+
+    const newUser = new User({
+      fullName,
+      email,
+      password: hashedPassword,
+    });
+
+    if (newUser) {
+      generateToken(newUser._id, res);
+      await newUser.save();
+
+      res.status(201).json({
+        _id: newUser._id,
+        fullName: newUser.fullName,
+        email: newUser.email,
+        profilePic: newUser.profilePic,
+      });
+    } else {
+      res.status(400).json({ message: "Invalid user data" });
+    }
+  } catch (error) {
+    console.log("Error in signup controller", error.message);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
 };
 
 export const login = async (req, res) => {
-     const { email, password } = req.body;
+  const { email, password } = req.body;
   try {
-    const user = await User.findOne({ email });
+    const user = isDBConnected()
+      ? await User.findOne({ email })
+      : memoryStore.findUserByEmail(email);
 
     if (!user) {
       return res.status(400).json({ message: "Invalid credentials" });
@@ -71,6 +101,7 @@ export const login = async (req, res) => {
       fullName: user.fullName,
       email: user.email,
       profilePic: user.profilePic,
+      createdAt: user.createdAt,
     });
   } catch (error) {
     console.log("Error in login controller", error.message);
@@ -79,10 +110,10 @@ export const login = async (req, res) => {
 };
 
 export const logout = (req, res) => {
-    try {
+  try {
     res.cookie("jwt", "", { maxAge: 0 });
     res.status(200).json({ message: "Logged out successfully" });
-    } catch (error) {
+  } catch (error) {
     console.log("Error in logout controller", error.message);
     res.status(500).json({ message: "Internal Server Error" });
   }
@@ -98,6 +129,18 @@ export const updateProfile = async (req, res) => {
     }
 
     const uploadResponse = await cloudinary.uploader.upload(profilePic);
+
+    if (!isDBConnected()) {
+      const updatedUser = memoryStore.updateUserProfile(
+        userId,
+        uploadResponse.secure_url
+      );
+      if (!updatedUser) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      return res.status(200).json(updatedUser);
+    }
+
     const updatedUser = await User.findByIdAndUpdate(
       userId,
       { profilePic: uploadResponse.secure_url },

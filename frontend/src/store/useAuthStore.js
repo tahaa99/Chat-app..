@@ -3,7 +3,7 @@ import { axiosInstance } from "../lib/axios.js";
 import { toast } from "react-hot-toast";
 import { io } from "socket.io-client";
 
-const BASE_URL = import.meta.env.MODE === "development" ? "http://localhost:5001" : "/";
+const BASE_URL = "/";
 
 export const useAuthStore = create((set, get) => ({
     authUser: null,
@@ -35,7 +35,7 @@ signup: async (data) => {
       toast.success("Account created successfully");
       get().connectSocket()
     } catch (error) {
-      toast.error(error.response.data.message);
+      toast.error(error.response?.data?.message || error.message || "Signup failed");
     } finally {
       set({ isSigningUp: false });
     }
@@ -49,7 +49,7 @@ login: async (data) => {
       toast.success("Logged in successfully");
       get().connectSocket()
     } catch (error) {
-      toast.error(error.response.data.message);
+      toast.error(error.response?.data?.message || error.message || "Login failed");
     } finally {
       set({ isLoggingIn: false });
     }
@@ -62,7 +62,7 @@ logout: async () => {
       toast.success("Logged out successfully");
       get().disconnectSocket()
     } catch (error) {
-      toast.error(error.response.data.message);
+      toast.error(error.response?.data?.message || error.message || "Logout failed");
     }
   },
 
@@ -74,7 +74,7 @@ updateProfile: async (data) => {
       toast.success("Profile updated successfully");
     } catch (error) {
       console.log("error in update profile:", error);
-      toast.error(error.response.data.message);
+      toast.error(error.response?.data?.message || error.message || "Profile update failed");
     } finally {
       set({ isUpdatingProfile: false });
     }
